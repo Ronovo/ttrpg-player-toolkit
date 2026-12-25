@@ -1,6 +1,6 @@
 import unittest
 
-from tests.python.helpers import SAME_SITE, issue, log_in, make_app
+from tests.python.helpers import SAME_SITE, log_in, make_app
 
 
 class PortfolioOffTests(unittest.TestCase):
@@ -23,12 +23,6 @@ class PortfolioLoginTests(unittest.TestCase):
         self.assertEqual((landed.status_code, landed.location), (302, "/"))
         self.assertEqual(self.client.get("/api/me").get_json()["username"], "ronovo")
 
-    def test_returns_to_the_page_that_asked_for_the_login(self):
-        self.client.get("/sso/login?next=/%3Ftab%3Ddice")
-        query = self.client.get("/sso/login?next=/dice").location.split("state=")[1].split("&")[0]
-        landed = self.client.post("/sso/callback", data={"state": query, "token": issue()})
-        self.assertEqual(landed.location, "/dice")
-
     def test_logout_needs_the_same_site_header_and_forgets_the_account(self):
         log_in(self.client)
         self.assertEqual(self.client.post("/api/logout").status_code, 403)
@@ -37,11 +31,11 @@ class PortfolioLoginTests(unittest.TestCase):
         self.assertIsNone(self.client.get("/api/me").get_json()["username"])
 
     def test_a_refused_login_leaves_one_message_for_the_page(self):
-        stale = self.client.post("/sso/callback", data={"state": "nope", "token": issue()})
+        stale = self.client.post("/sso/callback", data={"state": "nope", "token": "any"})
         self.assertEqual((stale.status_code, stale.location), (302, "/"))
         self.assertEqual(self.client.get("/api/me").get_json()["loginError"], "Your portfolio login expired. Try again.")
         self.assertIsNone(self.client.get("/api/me").get_json()["loginError"])
-        bad_token = log_in(self.client, token=issue(aud="casino"))
+        bad_token = log_in(self.client, aud="casino")
         self.assertEqual(bad_token.location, "/")
         self.assertEqual(self.client.get("/api/me").get_json()["loginError"],
                          "That portfolio login didn't check out. Try again.")

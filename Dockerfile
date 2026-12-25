@@ -46,5 +46,4 @@ COPY --chown=toolkit --from=site /app/coverage/js coverage/js
 COPY --chown=toolkit --from=python-coverage /src/coverage/python coverage/python
 USER toolkit
 EXPOSE 8080
-# One worker: the session signing key lives in process memory when TOOLKIT_SECRET_KEY is not set.
 CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "4", "--timeout", "120", "server:create_app()"]

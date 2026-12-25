@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 from flask import Flask, send_from_directory
-from ronovo_portfolio_auth import portfolio_sso
+from ronovo_portfolio_auth import portfolio_sso, web_session
 
 from server import dice, login, sheet, storage
 
@@ -17,15 +17,13 @@ YEAR = 365 * 24 * 60 * 60
 def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
     app.config.update(
-        SECRET_KEY=os.environ.get("TOOLKIT_SECRET_KEY") or os.urandom(24).hex(),
         DATA_DIR=os.environ.get("DATA_DIR", "data"),
-        SESSION_COOKIE_SECURE=os.environ.get("SECURE_COOKIES") == "1",
-        SESSION_COOKIE_SAMESITE="Lax",
         MAX_CONTENT_LENGTH=max(dice.MAX_REQUEST, sheet.MAX_REQUEST),
         PORTFOLIO_LOGIN=portfolio_sso.enabled(),
     )
     if config:
         app.config.update(config)
+    web_session.configure(app, "toolkit", app.config["DATA_DIR"])
     storage.add_error_handlers(app)
     login.add_routes(app)
     dice.add_routes(app)

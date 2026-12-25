@@ -73,7 +73,7 @@ python -m coverage run -m unittest discover -s tests/python -t . && python -m co
 | Variable | What it does |
 | --- | --- |
 | `PORTFOLIO_SSO_URL`, `PORTFOLIO_SSO_PUBLIC_KEY` | The portfolio to log in through and the key its login tokens are checked with. Login and uploads are on only when both are set. |
-| `TOOLKIT_SECRET_KEY` | Signs the session cookie. Without it each start makes a new key and logs everyone out. |
+| `TOOLKIT_SECRET_KEY` | Signs the session cookie. Without it a key is made once and kept in `DATA_DIR`. |
 | `SECURE_COOKIES` | `1` marks the session cookie HTTPS-only, for use behind the tunnel. |
 | `DATA_DIR` | Where uploaded sets and their database go. `data/` by default, `/app/data` in the image. |
 

@@ -19,11 +19,11 @@ def check_same_site() -> None:
         abort(403)
 
 
-def logged_in(portfolio_account, next_path):
+def logged_in(portfolio_account):
     session.permanent = True
     session["portfolio_sub"] = portfolio_account["sub"]
     session["portfolio_user"] = portfolio_account["username"]
-    return redirect(next_path or "/")
+    return redirect("/")
 
 
 def refused(reason):

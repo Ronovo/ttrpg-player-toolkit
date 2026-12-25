@@ -3,15 +3,12 @@ import io
 import json
 import os
 import tempfile
-import time
 import unittest
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
-import jwt
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from flask import Flask
+from ronovo_portfolio_auth import portfolio_sso
 
 from server import create_app
 from server.glb import CHUNK, DICE, HEADER, JSON_CHUNK, MAGIC, canonical_bounds
@@ -20,20 +17,13 @@ from server.login import SAME_SITE_HEADER, SAME_SITE_VALUE
 NO_PORTFOLIO = {"PORTFOLIO_SSO_URL": "", "PORTFOLIO_SSO_PUBLIC_KEY": ""}
 SAME_SITE = {SAME_SITE_HEADER: SAME_SITE_VALUE}
 
-KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-PUBLIC_KEY = base64.b64encode(KEY.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).decode()
+KEY, PUBLIC_KEY = portfolio_sso.new_key_pair()
 
 with open("src/dice3d/dice.json", encoding="utf-8") as shapes_file:
     BOUNDS = canonical_bounds(json.load(shapes_file)["dice"])
 
 # A tiny WebP: the RIFF header is all the server looks at.
 WEBP = "data:image/webp;base64," + base64.b64encode(b"RIFF\x00\x00\x00\x00WEBPVP8 ").decode()
-
-
-def issue(sub="1", name="ronovo", aud="ttrpg-toolkit"):
-    now = int(time.time())
-    return jwt.encode({"iss": "portfolio", "aud": aud, "sub": sub, "name": name, "iat": now, "exp": now + 300},
-                      KEY, algorithm="RS256")
 
 
 def make_app(test: unittest.TestCase, portfolio: bool = False, **config) -> Flask:
@@ -48,10 +38,12 @@ def make_app(test: unittest.TestCase, portfolio: bool = False, **config) -> Flas
     return create_app({"TESTING": True, "SECRET_KEY": "test", "DATA_DIR": data_dir.name, **config})
 
 
-def log_in(client, sub="1", token=None, name="ronovo"):
+def log_in(client, sub="1", name="ronovo", aud="ttrpg-toolkit"):
     query = parse_qs(urlsplit(client.get("/sso/login").location).query)
     assert query["app"] == ["ttrpg-toolkit"]
-    return client.post("/sso/callback", data={"state": query["state"][0], "token": token or issue(sub, name)})
+    state = query["state"][0]
+    return client.post("/sso/callback", data={"state": state,
+                                              "token": portfolio_sso.issue(KEY, aud, sub, name, state)})
 
 
 def make_glb(gltf, version=2, chunk_type=JSON_CHUNK, trailing=b"") -> bytes:
