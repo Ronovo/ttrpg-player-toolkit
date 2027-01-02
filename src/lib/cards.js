@@ -5,45 +5,26 @@ export const REVERSED_CHANCE_PERCENT = 50;
 // Each deck's card shape, width over height.
 export const CARD_ASPECTS = { playing: 5 / 7, tarot: 7 / 12 };
 
-function newPile(name) {
-  return { name, drawPile: [], drawn: [], discard: [] };
+function newPile(name, cards) {
+  return { name, drawPile: shuffle(cards), drawn: [], discard: [] };
 }
 
+// `deckCount` decks of one kind, shuffled together. Only playing cards have jokers, and only tarot can be split
+// into a pile for each arcana.
 export function createStack(type, deckCount, includeJokers, splitArcana) {
   const isTarot = type === "tarot";
-  const split = isTarot && splitArcana;
+  const buildDeck = isTarot ? buildTarotDeck : () => buildPlayingDeck(includeJokers);
+  const cards = Array.from({ length: deckCount }, buildDeck).flat();
   let piles;
-  if (split) {
-    piles = [newPile("Major Arcana"), newPile("Minor Arcana")];
+  if (isTarot && splitArcana) {
+    piles = [
+      newPile("Major Arcana", cards.filter((card) => card.arcana === "major")),
+      newPile("Minor Arcana", cards.filter((card) => card.arcana === "minor")),
+    ];
   } else {
-    piles = [newPile(isTarot ? "Tarot" : "Playing Cards")];
+    piles = [newPile(isTarot ? "Tarot" : "Playing Cards", cards)];
   }
-  let stack = {
-    type,
-    includeJokers: !isTarot && includeJokers,
-    splitArcana: split,
-    deckCount: 0,
-    piles,
-  };
-  for (let i = 0; i < deckCount; i++) {
-    stack = addDeck(stack);
-  }
-  return stack;
-}
-
-function addDeck(stack) {
-  const cards = stack.type === "tarot" ? buildTarotDeck() : buildPlayingDeck(stack.includeJokers);
-  const newCards = stack.splitArcana
-    ? [cards.filter((card) => card.arcana === "major"), cards.filter((card) => card.arcana === "minor")]
-    : [cards];
-  return {
-    ...stack,
-    deckCount: stack.deckCount + 1,
-    piles: stack.piles.map((pile, i) => ({
-      ...pile,
-      drawPile: shuffle([...pile.drawPile, ...newCards[i]]),
-    })),
-  };
+  return { type, deckCount, piles };
 }
 
 export function drawCard(pile, canReverse) {

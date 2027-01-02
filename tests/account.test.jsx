@@ -1,16 +1,15 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App.jsx';
 import { api } from '../src/lib/api.js';
 import * as table from './doubles/table.js';
 import { LOGGED_IN, LOGGED_OUT, PORTFOLIO, empty, json, serve } from './fakeServer.js';
+import { settle } from './helpers.js';
 
 vi.mock('../src/lib/images.js', async (importOriginal) => ({
   ...(await importOriginal()),
   fileToDataUrl: vi.fn(async () => 'data:image/webp;base64,SHOT'),
 }));
-
-const settle = () => act(() => Promise.resolve());
 
 beforeEach(() => {
   for (const fn of Object.values(table)) fn.mockReset();
@@ -106,7 +105,7 @@ describe('my dice', () => {
     await waitFor(() => expect(categories()).toContain('My Dice'));
     fireEvent.click(screen.getByLabelText('My Dice'));
     expect(screen.getByRole('img', { name: 'Old Bones' }).getAttribute('src')).toBe('/api/dice/a1/thumb');
-    await waitFor(() => expect(table.prepareMat).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'a1', custom: true, mass: 1 })));
+    await waitFor(() => expect(table.prepare).toHaveBeenLastCalledWith('mat', expect.objectContaining({ id: 'a1', custom: true, mass: 1 })));
 
     expect(screen.getByRole('button', { name: 'Upload' }).disabled).toBe(true);
     fireEvent.change(modelInput(), { target: { files: [] } });
@@ -124,11 +123,11 @@ describe('my dice', () => {
     const generic = document.querySelector('.thumb-option[title="Seafoam"] .thumb-generic');
     expect([generic.querySelector('svg') !== null, generic.textContent]).toEqual([true, 'Seafoam']);
     fireEvent.click(generic);
-    await waitFor(() => expect(table.prepareMat).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b2' })));
-    table.rollOnMat.mockResolvedValue([4]);
+    await waitFor(() => expect(table.prepare).toHaveBeenLastCalledWith('mat', expect.objectContaining({ id: 'b2' })));
+    table.roll.mockResolvedValue([4]);
     fireEvent.click(screen.getByRole('button', { name: 'Roll' }));
     await waitFor(() => expect(document.querySelector('.roll-total')?.textContent).toBe('4'));
-    expect(table.rollOnMat).toHaveBeenCalledWith(1, 6, expect.objectContaining({ id: 'b2', custom: true }));
+    expect(table.roll).toHaveBeenCalledWith('mat', 1, 6, expect.objectContaining({ id: 'b2', custom: true }));
 
     fireEvent.click(within(screen.getByText('Old Bones').closest('li')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.queryByText('Old Bones')).toBeNull());
@@ -146,7 +145,18 @@ describe('my dice', () => {
     await screen.findByRole('button', { name: 'ronovo: Log out' });
     fireEvent.click(screen.getByRole('switch', { name: 'Animate' }));
     await waitFor(() => expect(document.querySelector('svg.set-preview')).toBeTruthy());
-    expect(table.prepareTable).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b2' }));
+    expect(table.prepare).toHaveBeenLastCalledWith('window', expect.objectContaining({ id: 'b2' }));
+  });
+
+  it('opens the set picker on an uploaded set chosen on an earlier visit, once the account\'s sets arrive', async () => {
+    serve({ 'GET /api/me': () => json(LOGGED_IN), 'GET /api/dice': () => json({ sets: [OLD, NEW] }) });
+    localStorage.setItem('ttrpg-toolkit-dice-set', 'b2');
+    render(<App />);
+    expect(document.querySelector('.segmented input:checked').parentElement.textContent).toBe('Basic');
+    await waitFor(() => expect(categories()).toContain('My Dice'));
+    expect(document.querySelector('.segmented input:checked').parentElement.textContent).toBe('My Dice');
+    expect(document.querySelector('.thumb-option input:checked').parentElement.title).toBe('Seafoam');
+    expect(screen.getByText('Seafoam', { selector: '.picker-name' })).toBeTruthy();
   });
 
   it('shows why the server refused an upload or a deletion', async () => {

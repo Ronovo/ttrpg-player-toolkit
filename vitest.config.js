@@ -10,8 +10,8 @@ export default mergeConfig(viteConfig, defineConfig({
       { find: '@letele/playing-cards', replacement: '@letele/playing-cards/dist/index.esm.js' },
       // The components load the 3D table on demand; in tests they get a stand-in.
       { find: /^\.\.\/dice3d\/table\.js$/, replacement: fileURLToPath(new URL('tests/doubles/table.js', import.meta.url)) },
-      // The same for the PDF reader, since jsdom cannot run pdf.js.
-      { find: /^\.\.\/sheet\/reader\.js$/, replacement: fileURLToPath(new URL('tests/doubles/reader.js', import.meta.url)) },
+      // jsdom cannot run pdf.js, so the PDF reader gets a stand-in for pdf.js, its viewer and its worker's address.
+      { find: /^pdfjs-dist\/legacy\/.+\.mjs(\?url)?$/, replacement: fileURLToPath(new URL('tests/doubles/pdfjs.js', import.meta.url)) },
     ],
   },
   test: {

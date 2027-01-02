@@ -1,36 +1,26 @@
+import { existsSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { diceResult } from '../src/lib/dice.js';
-import { randomFraction, randomInt, shuffle } from '../src/lib/random.js';
+import { randomBetween, randomFraction, randomInt, shuffle } from '../src/lib/random.js';
 import { buildPlayingDeck, buildTarotDeck } from '../src/lib/decks.js';
 import {
   REVERSED_CHANCE_PERCENT, createStack, discardDrawn, drawCard, shuffleDiscardIn, shufflePile,
 } from '../src/lib/cards.js';
-import { TENSIONS, condition, fallenSoFar, leanAmount, newTower, pull } from '../src/lib/jenga.js';
+import { TENSIONS, condition, fallenSoFar, isTower, leanAmount, newTower, pull } from '../src/lib/jenga.js';
 import { closePicture, cropToDataUrl, fileToDataUrl, fitSize, largestCrop, readPicture } from '../src/lib/images.js';
 import { downloadFile } from '../src/lib/download.js';
 import {
   TOOL_SIZES, addWindow, bottomOf, bringToFront, measuredLayout, moved, readLayout, removeWindow, replaceWindow, resized,
 } from '../src/lib/homeLayout.js';
 import { TOOLS } from '../src/lib/tools.js';
+import {
+  NO_RIM, NO_TOWER, RIMS, RIM_IDS, SURFACES, SURFACE_IDS, TOWERS, TOWER_IDS, rimModelUrl, surfaceTextureUrl, towerById,
+  towerModelUrl, towerThumbnailUrl,
+} from '../src/lib/props.js';
+import { randomValues } from './helpers.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-});
-
-/* Makes crypto.getRandomValues hand out these numbers in turn. */
-function randomValues(...values) {
-  const queue = [...values];
-  vi.spyOn(crypto, 'getRandomValues').mockImplementation((buffer) => {
-    buffer[0] = queue.length ? queue.shift() : 0;
-    return buffer;
-  });
-}
-
-describe('dice', () => {
-  it('adds up the rolls', () => {
-    expect(diceResult(3, 6, [1, 4, 6])).toEqual({ count: 3, sides: 6, rolls: [1, 4, 6], total: 11 });
-  });
 });
 
 describe('random numbers', () => {
@@ -46,12 +36,42 @@ describe('random numbers', () => {
     expect(randomFraction()).toBe(0.999999);
   });
 
+  it('spreads a fraction over the range asked for', () => {
+    randomValues(0, 250_000);
+    expect([randomBetween(-2, 6), randomBetween(-2, 6)]).toEqual([-2, 0]);
+  });
+
   it('shuffles in place and keeps every item', () => {
     const items = [1, 2, 3, 4, 5];
     expect(shuffle(items)).toBe(items);
     expect([...items].sort()).toEqual([1, 2, 3, 4, 5]);
     randomValues(0, 0, 0, 0);
     expect(shuffle(['a', 'b', 'c'])).toEqual(['b', 'c', 'a']);
+  });
+});
+
+describe('the props catalog', () => {
+  it('finds a tower by its id, and none for no tower or an id it does not know', () => {
+    expect(towerById('castle-keep').label).toBe('Castle Keep');
+    expect([towerById(NO_TOWER), towerById('no-such-tower')]).toEqual([null, null]);
+  });
+
+  it('offers no tower and no rim among the ids to choose from', () => {
+    expect(TOWER_IDS).toEqual([NO_TOWER, ...TOWERS.map((tower) => tower.id)]);
+    expect(RIM_IDS).toContain(NO_RIM);
+    expect(SURFACE_IDS).toEqual(SURFACES.map((surface) => surface.id));
+  });
+
+  it('points at a file the site has for every tower, surface and rim', () => {
+    const urls = [
+      ...TOWERS.flatMap((tower) => [towerModelUrl(tower.id), towerThumbnailUrl(tower.id)]),
+      ...SURFACES.flatMap((surface) => [surfaceTextureUrl(surface.id, 'color'), surfaceTextureUrl(surface.id, 'normal')]),
+      ...RIMS.flatMap((rim) => (rim.id === NO_RIM ? [] : [rimModelUrl(rim.id)])),
+    ];
+    expect([urls[0], urls[1], urls.at(-1)]).toEqual(
+      ['/towers/castle-keep.glb', '/towers/thumbs/castle-keep.webp', '/mats/rim-leather.glb']);
+    expect(urls).toContain('/mats/felt-normal.webp');
+    expect(urls.filter((url) => !existsSync(`public${url}`))).toEqual([]);
   });
 });
 
@@ -77,15 +97,17 @@ describe('decks', () => {
 describe('card piles', () => {
   it('stacks as many decks as asked into one pile', () => {
     const stack = createStack('playing', 2, true, true);
-    expect(stack).toMatchObject({ type: 'playing', includeJokers: true, splitArcana: false, deckCount: 2 });
+    expect(stack).toMatchObject({ type: 'playing', deckCount: 2 });
     expect(stack.piles.map((pile) => [pile.name, pile.drawPile.length])).toEqual([['Playing Cards', 108]]);
+    expect(stack.piles[0].drawPile.filter((card) => card.name === 'Ace of Spades')).toHaveLength(2);
+    expect(createStack('playing', 1, false, false).piles[0].drawPile).toHaveLength(52);
   });
 
   it('splits a tarot stack into major and minor arcana on request', () => {
-    const stack = createStack('tarot', 1, true, true);
-    expect(stack.includeJokers).toBe(false);
-    expect(stack.piles.map((pile) => [pile.name, pile.drawPile.length])).toEqual([['Major Arcana', 22],
-      ['Minor Arcana', 56]]);
+    const stack = createStack('tarot', 2, true, true);
+    expect(stack.piles.map((pile) => [pile.name, pile.drawPile.length])).toEqual([['Major Arcana', 44],
+      ['Minor Arcana', 112]]);
+    expect(stack.piles.map((pile) => [...new Set(pile.drawPile.map((card) => card.arcana))])).toEqual([['major'], ['minor']]);
     expect(createStack('tarot', 1, false, false).piles.map((pile) => pile.name)).toEqual(['Tarot']);
   });
 
@@ -112,6 +134,28 @@ describe('card piles', () => {
 
 describe('Jenga', () => {
   const at = (pulls, tension = 'normal') => ({ ...newTower(tension), pulls });
+
+  it('tells a tower read back from storage from anything else', () => {
+    const tower = newTower('normal');
+    expect(isTower(tower)).toBe(true);
+    expect(isTower(JSON.parse(JSON.stringify(pull(pull(tower)))))).toBe(true);
+    const notTowers = [
+      null,
+      'a tower',
+      [],
+      { ...tower, tension: 'relaxed' },
+      { ...tower, levels: 'eighteen' },
+      { ...tower, levels: [] },
+      { ...tower, levels: [[true, true]] },
+      { ...tower, levels: [[true, true, 1]] },
+      { ...tower, levels: ['full'] },
+      { ...tower, pulls: 1.5 },
+      { ...tower, pulls: -1 },
+      { ...tower, fallen: 'no' },
+      { ...tower, leanSide: 0 },
+    ];
+    expect(notTowers.filter(isTower)).toEqual([]);
+  });
 
   it('starts as 18 full levels leaning one way or the other', () => {
     randomValues(0, 1);
@@ -268,10 +312,10 @@ describe('the Home layout', () => {
   const dice = LAYOUT[0];
 
   it('reads a saved layout, and finds none when nothing readable is saved', () => {
-    expect([readLayout('not json'), readLayout('{"tool": "dice"}'), readLayout(null), readLayout('')]).toEqual(
+    expect([readLayout(null), readLayout({ tool: 'dice' }), readLayout('dice'), readLayout(3)]).toEqual(
       [null, null, null, null]);
-    expect(readLayout('[]')).toEqual([]);
-    expect(readLayout(JSON.stringify(LAYOUT))).toEqual(LAYOUT);
+    expect(readLayout([])).toEqual([]);
+    expect(readLayout(LAYOUT)).toEqual(LAYOUT);
   });
 
   it('turns tools measured on screen into windows whose tools land on the same boxes', () => {
@@ -291,15 +335,15 @@ describe('the Home layout', () => {
   });
 
   it('drops unknown tools, second copies and broken windows, and keeps the rest inside the canvas', () => {
-    const text = JSON.stringify([
+    const saved = [
       { tool: 'dice', x: 0.9, y: -50, width: 3, height: 10, z: 2 },
       { tool: 'dice', x: 0, y: 0, width: 0.5, height: 400, z: 3 },
       { tool: 'radio', x: 0, y: 0, width: 0.5, height: 400, z: 4 },
       { tool: 'notes', x: 0, y: 0, width: 0.5, height: 'tall', z: 5 },
       { tool: 'jenga', x: 0.8, y: 20, width: 0.01, height: 900, z: 1 },
       null,
-    ]);
-    expect(readLayout(text)).toEqual([
+    ];
+    expect(readLayout(saved)).toEqual([
       { tool: 'dice', x: 0, y: 0, width: 1, height: TOOL_SIZES.dice.minHeight, z: 2 },
       { tool: 'jenga', x: 0.8, y: 20, width: 0.05, height: 900, z: 1 },
     ]);

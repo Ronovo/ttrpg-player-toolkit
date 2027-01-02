@@ -18,7 +18,7 @@ const TAROT_RANKS = [
 ];
 
 function tarotCard(id, name, arcana) {
-  return { id, name, arcana, image: `/cards/tarot/${id}.jpg` };
+  return { id, name, arcana, image: `${import.meta.env.BASE_URL}cards/tarot/${id}.jpg` };
 }
 
 // `face` is the component name exported by @letele/playing-cards.

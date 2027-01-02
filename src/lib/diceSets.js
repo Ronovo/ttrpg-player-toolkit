@@ -2,7 +2,7 @@ import diceData from "../dice3d/dice.json";
 
 export const DICE_SETS = diceData.sets;
 export const FAVORITES = "Favorites";
-export const MY_DICE = "My Dice";
+const MY_DICE = "My Dice";
 // Uploaded sets roll like the first built-in set.
 const CUSTOM_PHYSICS = { mass: DICE_SETS[0].mass, restitution: DICE_SETS[0].restitution };
 

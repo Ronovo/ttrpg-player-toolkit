@@ -1,5 +1,6 @@
 import * as CANNON from "cannon-es";
-import { randomFraction } from "../lib/random.js";
+import diceData from "./dice.json";
+import { randomBetween } from "../lib/random.js";
 
 const GRAVITY = 50;
 const SPACING = 2.8;
@@ -19,10 +20,6 @@ const EXIT_INTERVAL = 0.2;
 const EXIT_SPEED = [10, 14];
 const EXIT_SPREAD = 0.35;
 const polyhedrons = new Map();
-
-function between(min, max) {
-  return min + randomFraction() * (max - min);
-}
 
 function staticPlane(world, material) {
   const body = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Plane(), material });
@@ -46,7 +43,23 @@ export function createTable() {
     body.quaternion.setFromEuler(0, turn, 0);
     return body;
   });
-  return { world, dice, wall, landing, walls, bodies: [], obstacles: [], halfWidth: 0, halfDepth: 0 };
+  return {
+    world,
+    dice,
+    wall,
+    landing,
+    walls,
+    obstacles: [],
+    halfWidth: 0,
+    halfDepth: 0,
+    // The last throw: its dice and their shapes, what was rolled, and how long it has run and lain still.
+    bodies: [],
+    shapes: [],
+    sides: 0,
+    elapsed: 0,
+    stillFor: 0,
+    nudges: 0,
+  };
 }
 
 export function setBounds(table, halfWidth, halfDepth) {
@@ -98,33 +111,35 @@ function release(table) {
   });
 }
 
-// Dice enter from the left edge in a grid, each with its own random push and spin. Given a tower `exit`
-// ({ x, z, heading }), they come out of its door instead, one after another.
-// "dice" is a list of { type, shape }. Pointy dice only get their stronger roll when `wide` is set.
-export function throwDice(table, dice, { mass, restitution }, { wide = false, exit = null } = {}) {
+// Throws `count` dice with `sides` sides, replacing the last throw: in from the left edge in a grid, or one after
+// another out of a tower's door when given its `exit` ({ x, z, heading }). Pointy dice only get their stronger
+// roll when `wide` is set. Returns the type of each die thrown; a d100 is a "d100" tens die and a "d10" units die.
+export function throwDice(table, count, sides, { mass, restitution }, { wide = false, exit = null } = {}) {
   clearDice(table);
-  Object.assign(table, { shapes: dice.map((die) => die.shape), elapsed: 0, stillFor: 0, nudges: 0 });
+  const types = rollTypes(count, sides);
+  const shapes = types.map((type) => diceData.dice[type]);
+  Object.assign(table, { sides, shapes, elapsed: 0, stillFor: 0, nudges: 0 });
   table.landing.restitution = restitution;
-  const rows = Math.min(dice.length, 5);
+  const rows = Math.min(types.length, 5);
   const speed = Math.max(table.halfWidth, 6);
-  table.bodies = dice.map(({ type, shape }, i) => {
+  table.bodies = types.map((type, i) => {
     const roll = (wide && ROLLS[type]) || ROLL;
     const body = new CANNON.Body({
       mass,
       material: table.dice,
-      shape: polyhedron(shape),
+      shape: polyhedron(shapes[i]),
       linearDamping: 0.15,
       angularDamping: roll.spinBrake,
       sleepSpeedLimit: 0.3,
       sleepTimeLimit: 0.3,
     });
-    body.quaternion.setFromEuler(between(0, 2 * Math.PI), between(0, 2 * Math.PI), between(0, 2 * Math.PI));
-    body.angularVelocity.set(between(-20, 20), between(-20, 20), between(-20, 20));
+    body.quaternion.setFromEuler(randomBetween(0, 2 * Math.PI), randomBetween(0, 2 * Math.PI), randomBetween(0, 2 * Math.PI));
+    body.angularVelocity.set(randomBetween(-20, 20), randomBetween(-20, 20), randomBetween(-20, 20));
     if (exit) {
-      const heading = exit.heading + between(-EXIT_SPREAD, EXIT_SPREAD);
-      const push = between(...EXIT_SPEED) * roll.push;
-      body.position.set(exit.x + between(-0.3, 0.3), between(1.4, 2), exit.z + between(-0.3, 0.3));
-      body.velocity.set(Math.cos(heading) * push, between(0, 2), Math.sin(heading) * push);
+      const heading = exit.heading + randomBetween(-EXIT_SPREAD, EXIT_SPREAD);
+      const push = randomBetween(...EXIT_SPEED) * roll.push;
+      body.position.set(exit.x + randomBetween(-0.3, 0.3), randomBetween(1.4, 2), exit.z + randomBetween(-0.3, 0.3));
+      body.velocity.set(Math.cos(heading) * push, randomBetween(0, 2), Math.sin(heading) * push);
       body.releaseAt = i * EXIT_INTERVAL;
       return body;
     }
@@ -132,14 +147,21 @@ export function throwDice(table, dice, { mass, restitution }, { wide = false, ex
     const column = Math.floor(i / rows);
     body.position.set(
       -table.halfWidth + 1.5 + column * SPACING,
-      between(3, 5),
-      (row - (rows - 1) / 2) * SPACING + between(-0.4, 0.4),
+      randomBetween(3, 5),
+      (row - (rows - 1) / 2) * SPACING + randomBetween(-0.4, 0.4),
     );
-    body.velocity.set(between(1.1, 1.6) * speed * roll.push, between(-2, 2), between(-0.3, 0.3) * speed);
+    body.velocity.set(randomBetween(1.1, 1.6) * speed * roll.push, randomBetween(-2, 2), randomBetween(-0.3, 0.3) * speed);
     body.releaseAt = 0;
     return body;
   });
   release(table);
+  return types;
+}
+
+// Where each die of the last throw is, in the order throwDice named them: its position, its turn and whether it
+// is out on the table yet. A die still waiting its turn at a tower's door is not.
+export function diceStates(table) {
+  return table.bodies.map((body) => ({ position: body.position, quaternion: body.quaternion, out: Boolean(body.world) }));
 }
 
 export function step(table, seconds) {
@@ -150,6 +172,13 @@ export function step(table, seconds) {
     (body) => body.world && body.velocity.length() < STILL_SPEED && body.angularVelocity.length() < STILL_SPIN,
   );
   table.stillFor = still ? table.stillFor + seconds : 0;
+}
+
+// What the last throw rolled, one value for each of the `count` dice, once every die has come to rest. Null
+// while they are still rolling.
+export function rolled(table) {
+  const faces = restingFaces(table);
+  return faces && rollValues(table.sides, faces);
 }
 
 // Returns the face values once every die has come to rest, or null while they are still rolling.
@@ -181,8 +210,8 @@ export function topFace(body, shape) {
 
 function nudge(body) {
   body.wakeUp();
-  body.velocity.set(between(-2, 2), between(6, 9), between(-2, 2));
-  body.angularVelocity.set(between(-8, 8), between(-8, 8), between(-8, 8));
+  body.velocity.set(randomBetween(-2, 2), randomBetween(6, 9), randomBetween(-2, 2));
+  body.angularVelocity.set(randomBetween(-8, 8), randomBetween(-8, 8), randomBetween(-8, 8));
 }
 
 export function rollTypes(count, sides) {

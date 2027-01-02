@@ -1,4 +1,3 @@
-export function diceResult(count, sides, rolls) {
-  const total = rolls.reduce((sum, roll) => sum + roll, 0);
-  return { count, sides, rolls, total };
-}
+export const DICE_SIDES = [4, 6, 8, 10, 12, 20, 100];
+export const DEFAULT_SIDES = 6;
+export const MAX_DICE = 10;

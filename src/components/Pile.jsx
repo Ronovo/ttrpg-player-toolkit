@@ -8,7 +8,7 @@ const PILE_BUTTONS = [
   { label: "Discard", secondary: true, enabled: (pile) => pile.drawn.length > 0, run: discardDrawn },
   { label: "Shuffle Discard In", secondary: true, enabled: (pile) => pile.discard.length > 0, run: shuffleDiscardIn },
 ];
-// The face-down deck gets one pixel thicker for every this many cards, up to MAX_DECK_DEPTH.
+// The draw pile gets one pixel thicker for every this many cards, up to MAX_DECK_DEPTH.
 const CARDS_PER_PIXEL = 8;
 const MAX_DECK_DEPTH = 8;
 

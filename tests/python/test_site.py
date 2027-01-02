@@ -5,7 +5,8 @@ from pathlib import Path
 from unittest import mock
 
 import server
-from tests.python.helpers import make_app
+from server import storage
+from tests.python.helpers import PORTFOLIO, make_app
 
 
 class SiteTests(unittest.TestCase):
@@ -47,7 +48,12 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(self.fetch("/coverage/js/index.html")[1], b"js report")
         self.assertEqual(self.fetch("/coverage")[0], 308)
 
-    def test_data_folder_comes_from_the_environment(self):
-        with mock.patch.dict(os.environ, {"DATA_DIR": "elsewhere", "SECURE_COOKIES": "1", "TOOLKIT_SECRET_KEY": "k"}):
+    def test_data_folder_and_cookie_settings_come_from_the_environment(self):
+        elsewhere = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(elsewhere.cleanup)
+        settings = {**PORTFOLIO, "DATA_DIR": elsewhere.name, "SECURE_COOKIES": "1", "TOOLKIT_SECRET_KEY": "k"}
+        with mock.patch.dict(os.environ, settings):
             app = server.create_app()
-        self.assertEqual((app.config["DATA_DIR"], app.config["SESSION_COOKIE_SECURE"], app.secret_key), ("elsewhere", True, "k"))
+        self.assertEqual((app.config["DATA_DIR"], app.config["SESSION_COOKIE_SECURE"], app.secret_key),
+                         (elsewhere.name, True, "k"))
+        self.assertEqual(os.listdir(elsewhere.name), [storage.DATABASE])

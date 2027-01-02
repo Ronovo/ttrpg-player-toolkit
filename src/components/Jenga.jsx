@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
-import useStoredState, { parseStored } from "../hooks/useStoredState.js";
-import { TENSIONS, condition, fallenSoFar, leanAmount, newTower, pull } from "../lib/jenga.js";
+import { useStoredJson } from "../hooks/useStoredState.js";
+import { TENSIONS, condition, fallenSoFar, isTower, leanAmount, newTower, pull } from "../lib/jenga.js";
 import Icon from "./Icon.jsx";
 
+const readTower = (saved) => (isTower(saved) ? saved : null);
+
 export default function Jenga() {
-  const [saved, setSaved] = useStoredState("ttrpg-toolkit-jenga", "");
+  const [saved, setSaved] = useStoredJson("ttrpg-toolkit-jenga", readTower);
   const [tension, setTension] = useState(TENSIONS[1].id);
-  const tower = useMemo(() => parseStored(saved, null) ?? newTower(tension), [saved, tension]);
+  const tower = useMemo(() => saved ?? newTower(tension), [saved, tension]);
   const started = tower.pulls > 0;
   const status = tower.fallen ? "The tower fell!" : condition(tower);
   const conditionId = tower.fallen ? "fallen" : status.toLowerCase();
@@ -30,12 +32,12 @@ export default function Jenga() {
               type="button"
               className="action-button"
               disabled={tower.fallen}
-              onClick={() => setSaved(JSON.stringify(pull(tower)))}
+              onClick={() => setSaved(pull(tower))}
             >
               Pull
             </button>
             {started && (
-              <button type="button" className="secondary" onClick={() => setSaved("")}>Start Over</button>
+              <button type="button" className="secondary" onClick={() => setSaved(null)}>Start Over</button>
             )}
           </div>
           <p className="jenga-status" aria-live="polite">

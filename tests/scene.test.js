@@ -1,39 +1,17 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import props from '../src/dice3d/props.json';
-import { animateDrop, loadTower, placeTower, standTower, startDrop, towerInfo } from '../src/dice3d/tower.js';
+import { SURFACES, TOWERS, towerById } from '../src/lib/props.js';
+import { animateDrop, placeTower, standTower, startDrop } from '../src/dice3d/tower.js';
 import { createMat, dressMat } from '../src/dice3d/mat.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function model() {
-  const scene = new THREE.Group();
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
-  scene.add(mesh);
-  return { gltf: { scene }, mesh };
-}
-
 describe('dice towers', () => {
-  it('looks up a tower by id', () => {
-    expect(towerInfo('castle-keep').label).toBe('Castle Keep');
-    expect(towerInfo('no-such-tower')).toBeNull();
-  });
-
-  it('loads each tower model once, with shadows on its meshes', async () => {
-    const { gltf, mesh } = model();
-    const loadModel = vi.fn(async () => gltf);
-    const first = await loadTower('watchtower', loadModel);
-    expect(await loadTower('watchtower', loadModel)).toBe(first);
-    expect(loadModel).toHaveBeenCalledOnce();
-    expect(loadModel).toHaveBeenCalledWith('/towers/watchtower.glb');
-    expect([mesh.castShadow, mesh.receiveShadow, Boolean(first.castShadow)]).toEqual([true, true, false]);
-  });
-
   // No tower stands on a square footprint at the moment, so one is made up to keep that reach in play.
-  const square = { ...towerInfo('castle-keep'), id: 'square', collider: { shape: 'box', halfWidth: 2.7, halfDepth: 2.2, height: 15 } };
-  it.each([...props.towers, square].map((tower) => [tower.id, tower]))('stands the %s in the back-left corner with its door to the middle',
+  const square = { ...towerById('castle-keep'), id: 'square', collider: { shape: 'box', halfWidth: 2.7, halfDepth: 2.2, height: 15 } };
+  it.each([...TOWERS, square].map((tower) => [tower.id, tower]))('stands the %s in the back-left corner with its door to the middle',
     (_, tower) => {
       const placed = placeTower(tower);
       expect(placed.x).toBeLessThan(0);
@@ -46,13 +24,13 @@ describe('dice towers', () => {
     });
 
   it('stands the model where it was placed', () => {
-    const tower = { ...placeTower(towerInfo('clockwork')), model: new THREE.Group() };
+    const tower = { ...placeTower(towerById('clockwork')), model: new THREE.Group() };
     standTower(tower);
     expect([tower.model.position.x, tower.model.position.z, tower.model.rotation.y]).toEqual([tower.x, tower.z, tower.turn]);
   });
 
   function dropping(count) {
-    const info = towerInfo('wizard-spire');
+    const info = towerById('wizard-spire');
     const tower = { ...placeTower(info), info, model: new THREE.Group() };
     const paths = startDrop(tower, count);
     const meshes = Array.from({ length: count }, () => new THREE.Object3D());
@@ -108,9 +86,9 @@ describe('the roll mat', () => {
   it('dresses the mat in a surface, a colour and a rim', async () => {
     const scene = new THREE.Scene();
     const mat = createMat(scene);
-    const { gltf, mesh } = model();
-    const loadModel = vi.fn(async () => gltf);
-    const velvet = props.surfaces.find((s) => s.id === 'velvet');
+    const rim = new THREE.Group();
+    const loadModel = vi.fn(async () => rim);
+    const velvet = SURFACES.find((s) => s.id === 'velvet');
     expect(await dressMat(mat, { surface: 'velvet', color: '#112233', image: '', rim: 'wood' }, loadModel, 8)).toBe(true);
     expect(mat.material.map).toBe(textures.get('/mats/velvet-color.webp'));
     expect(mat.material.normalMap).toBe(textures.get('/mats/velvet-normal.webp'));
@@ -118,24 +96,22 @@ describe('the roll mat', () => {
     expect(mat.material.normalMap.colorSpace).toBe(THREE.NoColorSpace);
     expect([mat.material.map.anisotropy, mat.material.roughness, mat.material.sheen]).toEqual([8, velvet.roughness, velvet.sheen]);
     expect(mat.material.color.getHexString()).toBe('112233');
-    expect(loadModel).toHaveBeenCalledWith('/mats/rim-wood.glb');
-    expect(mat.rim).toBe(gltf.scene);
-    expect(scene.children).toContain(gltf.scene);
-    expect(mesh.castShadow).toBe(true);
+    expect(loadModel).toHaveBeenCalledWith('/mats/rim-wood.glb', true);
+    expect(mat.rim).toBe(rim);
+    expect(scene.children).toContain(rim);
 
     await dressMat(mat, { surface: 'velvet', color: '#112233', image: '', rim: 'none' }, loadModel, 8);
     expect(mat.rim).toBeNull();
-    expect(scene.children).not.toContain(gltf.scene);
+    expect(scene.children).not.toContain(rim);
 
     await dressMat(mat, { surface: 'velvet', color: '#112233', image: '', rim: 'wood' }, loadModel, 8);
-    expect(mat.rim).toBe(gltf.scene);
-    expect(loadModel).toHaveBeenCalledTimes(1);
+    expect(mat.rim).toBe(rim);
   });
 
   it('falls back to the first surface for one it does not know', async () => {
     const mat = createMat(new THREE.Scene());
     await dressMat(mat, { surface: 'lava', color: '#ffffff', image: '', rim: 'none' }, vi.fn(), 1);
-    expect(mat.material.map).toBe(textures.get(`/mats/${props.surfaces[0].id}-color.webp`));
+    expect(mat.material.map).toBe(textures.get(`/mats/${SURFACES[0].id}-color.webp`));
   });
 
   it('lays an uploaded picture over the whole mat as it is, white-lit and without sheen', async () => {
@@ -166,7 +142,7 @@ describe('the roll mat', () => {
     const slowRim = vi.fn(() => new Promise((resolve) => { finishRim = resolve; }));
     const older = dressMat(mat, { surface: 'stone', color: '#000000', image: '', rim: 'leather' }, slowRim, 1);
     expect(await dressMat(mat, { surface: 'wood', color: '#ffffff', image: '', rim: 'none' }, vi.fn(), 1)).toBe(true);
-    finishRim(model().gltf);
+    finishRim(new THREE.Group());
     expect(await older).toBe(false);
     expect(mat.material.map).toBe(textures.get('/mats/wood-color.webp'));
   });

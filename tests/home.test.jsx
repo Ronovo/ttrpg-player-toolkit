@@ -65,6 +65,14 @@ describe('the default Home', () => {
     expect(localStorage.getItem(KEY)).toBe('');
   });
 
+  it('shows the roller with the chosen dice set\'s picture, as it stands and in a window', () => {
+    openHome();
+    expect(document.querySelector('.home-top .quick-roller .set-preview').getAttribute('src')).toBe('/dice/thumbs/base.webp');
+    expect(document.querySelector('.quick-roller .roll-options')).toBeNull();
+    edit();
+    expect(windowOf('dice').querySelector('.quick-roller .set-preview').getAttribute('src')).toBe('/dice/thumbs/base.webp');
+  });
+
   it('keeps its controls only on the Home tab', () => {
     openHome();
     fireEvent.click(screen.getByRole('tab', { name: 'Notepad' }));

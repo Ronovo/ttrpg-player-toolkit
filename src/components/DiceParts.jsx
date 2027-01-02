@@ -1,4 +1,4 @@
-import { DICE_SIDES, MAX_DICE } from "../hooks/useDiceRoll.js";
+import { DICE_SIDES, MAX_DICE } from "../lib/dice.js";
 import Icon from "./Icon.jsx";
 
 export function DiePicker({ sides, setSides }) {

@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import usePointerDrag from "../hooks/usePointerDrag.js";
-import useStoredState from "../hooks/useStoredState.js";
+import { useStoredJson } from "../hooks/useStoredState.js";
+import { KEY_MOVES } from "../lib/geometry.js";
 import {
   addWindow, bottomOf, bringToFront, measuredLayout, moved, readLayout, removeWindow, replaceWindow, resized,
 } from "../lib/homeLayout.js";
@@ -12,17 +13,16 @@ import Confirm from "./Confirm.jsx";
 import Icon from "./Icon.jsx";
 import Jenga from "./Jenga.jsx";
 import Notepad from "./Notepad.jsx";
-import QuickRoller from "./QuickRoller.jsx";
+import Roller from "./Roller.jsx";
 
 const LAYOUT_KEY = "ttrpg-toolkit-home-canvas";
-// The tools of the default Home, in the order its markup shows them.
+// The tools of the default Home: the last one goes below the others, which stand side by side.
 const DEFAULT_TOOLS = ["dice", "notes", "cards"];
 // An arrow key moves or resizes a window by this many pixels.
 const KEY_STEP = 16;
-const KEY_MOVES = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 const VIEWS = {
-  dice: () => <QuickRoller />,
+  dice: () => <Roller className="quick-roller" preview />,
   cards: ({ stack, setStack }) => <CardDrawer stack={stack} setStack={setStack} />,
   notes: () => <Notepad />,
   sheet: () => <CharacterSheet />,
@@ -84,8 +84,7 @@ function HomeWindow({ item, tool, order, editing, canvasWidth, onChange, onFront
 // until a deck is built. Edit layout turns it into a canvas the player arranges: any of the tools, each in a window
 // that can be moved, resized and stacked. A changed layout is kept in this browser. The controls go in `toolSlot`.
 export default function Home({ stack, setStack, toolSlot }) {
-  const [saved, setSaved] = useStoredState(LAYOUT_KEY, "");
-  const stored = useMemo(() => readLayout(saved), [saved]);
+  const [stored, setStored] = useStoredJson(LAYOUT_KEY, readLayout);
   const [draft, setDraft] = useState(null);
   const [editing, setEditing] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -93,8 +92,13 @@ export default function Home({ stack, setStack, toolSlot }) {
   const canvas = useRef(null);
   const layout = stored ?? draft;
 
+  function view(tool) {
+    const View = VIEWS[tool];
+    return <View key={tool} stack={stack} setStack={setStack} />;
+  }
+
   function save(next) {
-    if (next !== layout) setSaved(JSON.stringify(next));
+    if (next !== layout) setStored(next);
   }
 
   // The default Home is measured as it stands, so the canvas opens with every tool exactly where it was.
@@ -142,11 +146,8 @@ export default function Home({ stack, setStack, toolSlot }) {
     return (
       <main className={stack ? "home" : "home fit"} ref={main}>
         {toolSlot && createPortal(controls, toolSlot)}
-        <div className="home-top">
-          <QuickRoller />
-          <Notepad />
-        </div>
-        <CardDrawer stack={stack} setStack={setStack} />
+        <div className="home-top">{DEFAULT_TOOLS.slice(0, -1).map(view)}</div>
+        {view(DEFAULT_TOOLS.at(-1))}
       </main>
     );
   }
@@ -162,7 +163,7 @@ export default function Home({ stack, setStack, toolSlot }) {
           yes="Reset"
           no="Keep mine"
           onYes={() => {
-            setSaved("");
+            setStored(null);
             finish();
           }}
           onNo={() => setResetting(false)}
@@ -174,24 +175,21 @@ export default function Home({ stack, setStack, toolSlot }) {
         ref={canvas}
         style={{ "--canvas-height": `${bottomOf(layout)}px` }}
       >
-        {layout.map((item) => {
-          const View = VIEWS[item.tool];
-          return (
-            <HomeWindow
-              key={item.tool}
-              item={item}
-              tool={TOOLS.find((tool) => tool.id === item.tool)}
-              order={order.indexOf(item.tool)}
-              editing={editing}
-              canvasWidth={() => canvas.current.getBoundingClientRect().width}
-              onChange={(changed) => save(replaceWindow(layout, changed))}
-              onFront={() => (stored ? save : setDraft)(bringToFront(layout, item.tool))}
-              onRemove={() => save(removeWindow(layout, item.tool))}
-            >
-              <View stack={stack} setStack={setStack} />
-            </HomeWindow>
-          );
-        })}
+        {layout.map((item) => (
+          <HomeWindow
+            key={item.tool}
+            item={item}
+            tool={TOOLS.find((tool) => tool.id === item.tool)}
+            order={order.indexOf(item.tool)}
+            editing={editing}
+            canvasWidth={() => canvas.current.getBoundingClientRect().width}
+            onChange={(changed) => save(replaceWindow(layout, changed))}
+            onFront={() => (stored ? save : setDraft)(bringToFront(layout, item.tool))}
+            onRemove={() => save(removeWindow(layout, item.tool))}
+          >
+            {view(item.tool)}
+          </HomeWindow>
+        ))}
       </div>
     </main>
   );

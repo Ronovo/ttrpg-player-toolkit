@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import useStoredState from '../src/hooks/useStoredState.js';
+import useStoredState, { useStoredJson } from '../src/hooks/useStoredState.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -46,5 +46,40 @@ describe('useStoredState', () => {
       throw new DOMException('The operation is insecure.', 'SecurityError');
     });
     expect(renderHook(() => useStoredState('theme', 'light')).result.current[0]).toBe('light');
+  });
+});
+
+describe('useStoredJson', () => {
+  const readList = (saved) => (Array.isArray(saved) ? saved : null);
+
+  it('gives what `read` makes of the stored value, and null to it when nothing readable is stored', () => {
+    localStorage.setItem('kept', '["a","b"]');
+    localStorage.setItem('broken', '["a",');
+    localStorage.setItem('other', '{"a":1}');
+    const read = vi.fn(readList);
+    expect(renderHook(() => useStoredJson('kept', read)).result.current[0]).toEqual(['a', 'b']);
+    expect(renderHook(() => useStoredJson('broken', read)).result.current[0]).toBeNull();
+    expect(renderHook(() => useStoredJson('new', read)).result.current[0]).toBeNull();
+    expect(renderHook(() => useStoredJson('other', read)).result.current[0]).toBeNull();
+    expect(read.mock.calls).toEqual([[['a', 'b']], [null], [null], [{ a: 1 }]]);
+  });
+
+  it('stores every change as JSON, and keeps the same value until the next change', () => {
+    const { result, rerender } = renderHook(() => useStoredJson('list', readList));
+    act(() => result.current[1](['a']));
+    expect(localStorage.getItem('list')).toBe('["a"]');
+    const [value, setValue] = result.current;
+    expect(value).toEqual(['a']);
+    rerender();
+    expect(result.current[0]).toBe(value);
+    expect(result.current[1]).toBe(setValue);
+  });
+
+  it('clears the value when set to null', () => {
+    localStorage.setItem('list', '["a"]');
+    const { result } = renderHook(() => useStoredJson('list', readList));
+    act(() => result.current[1](null));
+    expect(result.current[0]).toBeNull();
+    expect(localStorage.getItem('list')).toBe('');
   });
 });

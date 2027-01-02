@@ -2,12 +2,11 @@ import * as CANNON from 'cannon-es';
 import { describe, expect, it } from 'vitest';
 import diceData from '../src/dice3d/dice.json';
 import {
-  addObstacle, clearDice, clearObstacles, createTable, restingFaces, rollTypes, rollValues, setBounds, step, throwDice,
-  topFace,
+  addObstacle, clearDice, clearObstacles, createTable, diceStates, restingFaces, rolled, rollTypes, rollValues, setBounds,
+  step, throwDice, topFace,
 } from '../src/dice3d/physics.js';
 
 const SET = { mass: 1, restitution: 0.35 };
-const die = (type) => ({ type, shape: diceData.dice[type] });
 
 function table(halfWidth = 10, halfDepth = 6) {
   const t = createTable();
@@ -15,11 +14,12 @@ function table(halfWidth = 10, halfDepth = 6) {
   return t;
 }
 
-function rollUntilStill(t, seconds = 12) {
+// Steps the table until `read` (rolled or restingFaces) has an answer, and gives it.
+function rollUntilStill(t, read = restingFaces, seconds = 12) {
   for (let elapsed = 0; elapsed < seconds; elapsed += 1 / 30) {
     step(t, 1 / 30);
-    const faces = restingFaces(t);
-    if (faces) return faces;
+    const answer = read(t);
+    if (answer) return answer;
   }
   return null;
 }
@@ -71,8 +71,9 @@ describe('the table', () => {
 describe('a throw', () => {
   it('lines dice up in rows of five along the left edge, all thrown at once', () => {
     const t = table(10);
-    throwDice(t, Array.from({ length: 7 }, () => die('d6')), SET);
+    expect(throwDice(t, 7, 6, SET)).toEqual(Array.from({ length: 7 }, () => 'd6'));
     expect(t.bodies).toHaveLength(7);
+    expect(diceStates(t).every((die) => die.out)).toBe(true);
     expect(t.bodies.every((body) => body.world === t.world)).toBe(true);
     expect(t.bodies[5].position.x - t.bodies[0].position.x).toBeCloseTo(2.8);
     expect(t.bodies.every((body) => body.velocity.x > 0)).toBe(true);
@@ -81,41 +82,55 @@ describe('a throw', () => {
 
   it('throws pointy dice harder only on the wide mat', () => {
     const narrow = table();
-    throwDice(narrow, [die('d8')], SET);
+    throwDice(narrow, 1, 8, SET);
     const wide = table();
-    throwDice(wide, [die('d8')], SET, { wide: true });
+    throwDice(wide, 1, 8, SET, { wide: true });
     expect(wide.bodies[0].angularDamping).toBe(0.15);
     expect(narrow.bodies[0].angularDamping).toBe(0.3);
   });
 
   it('lets dice out of a tower door one after another', () => {
     const t = table();
-    throwDice(t, [die('d6'), die('d6'), die('d6')], SET, { exit: { x: 2, z: 1, heading: 0 } });
-    expect(t.bodies.map((body) => Boolean(body.world))).toEqual([true, false, false]);
+    throwDice(t, 3, 6, SET, { exit: { x: 2, z: 1, heading: 0 } });
+    expect(diceStates(t).map((die) => die.out)).toEqual([true, false, false]);
     step(t, 0.25);
-    expect(t.bodies.map((body) => Boolean(body.world))).toEqual([true, true, false]);
-    expect(t.bodies[0].position.x).toBeGreaterThan(1.5);
+    expect(diceStates(t).map((die) => die.out)).toEqual([true, true, false]);
+    expect(diceStates(t)[0].position.x).toBeGreaterThan(1.5);
+    expect(diceStates(t)[0].quaternion).toBe(t.bodies[0].quaternion);
   });
 
   it('clears the last throw before the next', () => {
     const t = table();
-    throwDice(t, [die('d6'), die('d6')], SET);
-    throwDice(t, [die('d20')], SET);
+    throwDice(t, 2, 6, SET);
+    throwDice(t, 1, 20, SET);
     expect(t.world.bodies).toHaveLength(6);
+    expect(diceStates(t)).toHaveLength(1);
     clearDice(t);
     expect(t.world.bodies).toHaveLength(5);
   });
 
-  it.each(['d4', 'd6', 'd8', 'd10', 'd12', 'd20'])('a %s comes to rest showing one of its values', (type) => {
+  it.each([4, 6, 8, 10, 12, 20])('a d%i comes to rest showing one of its faces', (sides) => {
     const t = table();
-    throwDice(t, [die(type)], SET);
+    const [type] = throwDice(t, 1, sides, SET);
     const [face] = rollUntilStill(t);
     expect(diceData.dice[type].values.map((v) => v.value)).toContain(face);
   });
 
+  it.each([4, 6, 8, 10, 12, 20, 100])('two d%i roll one value each, from 1 to the number of sides', (sides) => {
+    const t = table();
+    const types = throwDice(t, 2, sides, SET);
+    expect(types).toHaveLength(sides === 100 ? 4 : 2);
+    expect(rolled(t)).toBeNull();
+    const values = rollUntilStill(t, rolled);
+    expect(values).toHaveLength(2);
+    for (const value of values) {
+      expect(Number.isInteger(value) && value >= 1 && value <= sides).toBe(true);
+    }
+  });
+
   it('nudges a die left leaning until it lies flat, and gives up after ten seconds', () => {
     const t = table();
-    throwDice(t, [die('d6')], SET);
+    throwDice(t, 1, 6, SET);
     const body = t.bodies[0];
     const lean = () => {
       body.position.set(0, 1, 0);
@@ -142,7 +157,7 @@ describe('a throw', () => {
 
   it('waits while anything is still moving', () => {
     const t = table();
-    throwDice(t, [die('d6')], SET);
+    throwDice(t, 1, 6, SET);
     step(t, 1 / 60);
     expect(t.stillFor).toBe(0);
     expect(restingFaces(t)).toBeNull();

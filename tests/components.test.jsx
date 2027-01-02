@@ -8,15 +8,16 @@ import DiceRoller from '../src/components/DiceRoller.jsx';
 import Icon from '../src/components/Icon.jsx';
 import ImageUpload from '../src/components/ImageUpload.jsx';
 import Jenga from '../src/components/Jenga.jsx';
-import QuickRoller from '../src/components/QuickRoller.jsx';
+import Roller from '../src/components/Roller.jsx';
 import SetPicker from '../src/components/SetPicker.jsx';
 import ThumbGrid from '../src/components/ThumbGrid.jsx';
 import TowerPicker from '../src/components/TowerPicker.jsx';
-import props from '../src/dice3d/props.json';
+import { TOWERS } from '../src/lib/props.js';
 import { DICE_SETS } from '../src/lib/diceSets.js';
 import { buildPlayingDeck } from '../src/lib/decks.js';
 import * as images from '../src/lib/images.js';
 import * as table from './doubles/table.js';
+import { randomValues, settle } from './helpers.js';
 
 vi.mock('../src/lib/images.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -36,17 +37,6 @@ afterEach(() => {
   localStorage.clear();
   delete document.documentElement.dataset.theme;
 });
-
-/* Makes crypto.getRandomValues hand out these numbers in turn, then zeros. */
-function randomValues(...values) {
-  const queue = [...values];
-  vi.spyOn(crypto, 'getRandomValues').mockImplementation((buffer) => {
-    buffer[0] = queue.length ? queue.shift() : 0;
-    return buffer;
-  });
-}
-
-const settle = () => act(() => Promise.resolve());
 
 function upload(input) {
   fireEvent.change(input, { target: { files: [new File(['x'], 'back.png', { type: 'image/png' })] } });
@@ -204,10 +194,13 @@ describe('the card drawer', () => {
   });
 });
 
-describe('the quick roller', () => {
+describe('the roller', () => {
+  // The roller as Home shows it: keeping Animate itself, with the chosen set's picture beside the picker.
+  const showRoller = () => render(<Roller className="quick-roller" preview />);
+
   it('rolls the chosen dice', () => {
     randomValues(2, 5);
-    render(<QuickRoller />);
+    showRoller();
     fireEvent.click(screen.getByRole('button', { name: 'More dice' }));
     fireEvent.click(screen.getByLabelText('d8'));
     fireEvent.click(screen.getByRole('button', { name: 'Roll' }));
@@ -218,7 +211,7 @@ describe('the quick roller', () => {
 
   it('starts on a d6 and marks its highest and lowest faces', () => {
     randomValues(5, 0);
-    render(<QuickRoller />);
+    showRoller();
     expect(screen.getByLabelText('d6').checked).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'More dice' }));
     fireEvent.click(screen.getByRole('button', { name: 'Roll' }));
@@ -226,7 +219,7 @@ describe('the quick roller', () => {
   });
 
   it('keeps the dice count between 1 and 10', () => {
-    render(<QuickRoller />);
+    showRoller();
     const fewer = screen.getByRole('button', { name: 'Fewer dice' });
     expect(fewer.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Dice'), { target: { value: '10' } });
@@ -239,27 +232,27 @@ describe('the quick roller', () => {
   });
 
   it('rolls on the 3D table when animated, showing the chosen set', async () => {
-    table.rollOnTable.mockResolvedValue([3, 4]);
-    render(<QuickRoller />);
+    table.roll.mockResolvedValue([3, 4]);
+    showRoller();
     const sets = document.querySelector('.quick-sets');
     expect([sets.hasAttribute('inert'), sets.querySelector('.set-preview') !== null]).toEqual([true, true]);
-    expect(table.prepareTable).not.toHaveBeenCalled();
+    expect(table.prepare).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('switch', { name: 'Animate' }));
     expect(document.querySelector('.quick-sets')).toBe(sets);
     expect(sets.hasAttribute('inert')).toBe(false);
-    await waitFor(() => expect(table.prepareTable).toHaveBeenCalledWith(expect.objectContaining({ id: 'base' })));
+    await waitFor(() => expect(table.prepare).toHaveBeenCalledWith('window', expect.objectContaining({ id: 'base' })));
     expect(document.querySelector('.set-preview').getAttribute('src')).toBe('/dice/thumbs/base.webp');
     fireEvent.change(screen.getByLabelText('Dice'), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Roll' }));
     await waitFor(() => expect(document.querySelector('.roll-total')?.textContent).toBe('7'));
-    expect(table.rollOnTable).toHaveBeenCalledWith(2, 6, expect.objectContaining({ id: 'base' }));
+    expect(table.roll).toHaveBeenCalledWith('window', 2, 6, expect.objectContaining({ id: 'base' }));
   });
 
   it('shows only the latest roll when an earlier one lands late', async () => {
     let finishFirst;
-    table.rollOnTable.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+    table.roll.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
       .mockResolvedValueOnce([2]);
-    render(<QuickRoller />);
+    showRoller();
     fireEvent.click(screen.getByRole('switch', { name: 'Animate' }));
     fireEvent.click(screen.getByRole('button', { name: 'Roll' }));
     await settle();
@@ -270,19 +263,49 @@ describe('the quick roller', () => {
   });
 
   it('shows nothing for a throw that was replaced on the table', async () => {
-    table.rollOnTable.mockResolvedValue(null);
-    render(<QuickRoller />);
+    table.roll.mockResolvedValue(null);
+    showRoller();
     fireEvent.click(screen.getByRole('switch', { name: 'Animate' }));
     fireEvent.click(screen.getByRole('button', { name: 'Roll' }));
     await settle();
     await settle();
     expect(document.querySelector('.roll-total')).toBeNull();
   });
+
+  it('draws the numbers and says so when the 3D dice cannot be loaded, then throws again at the next roll', async () => {
+    randomValues(3);
+    table.roll.mockRejectedValueOnce(new Error('no WebGL')).mockResolvedValueOnce([5]);
+    showRoller();
+    fireEvent.click(screen.getByRole('switch', { name: 'Animate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll' }));
+    await waitFor(() => expect(document.querySelector('.roll-total')?.textContent).toBe('4'));
+    expect(screen.getByText('The 3D dice could not be loaded, so this roll was made without them.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Roll' }));
+    await waitFor(() => expect(document.querySelector('.roll-total')?.textContent).toBe('5'));
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+  });
+
+  it('says nothing about a set that could not be loaded ahead of a roll', async () => {
+    table.prepare.mockRejectedValue(new Error('offline'));
+    showRoller();
+    fireEvent.click(screen.getByRole('switch', { name: 'Animate' }));
+    await waitFor(() => expect(table.prepare).toHaveBeenCalled());
+    await settle();
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+  });
+
+  it('shows only what it is given: no picture, no extra switches and nothing under the result', () => {
+    const { container } = render(<Roller className="dice-roller" />);
+    const panel = container.querySelector('section.panel.dice-roller');
+    expect(['.set-preview', '.quick-sets', '.roll-options'].map((part) => panel.querySelector(part))).toEqual([null, null, null]);
+    expect(panel.querySelector('.set-picker.idle').hasAttribute('inert')).toBe(true);
+    expect(panel.lastElementChild.className).toBe('roll-result');
+  });
 });
 
 describe('the dice roller page', () => {
   const flip = (name) => fireEvent.click(screen.getByRole('switch', { name }));
-  const MAT_CALLS = ['prepareMat', 'mountMat', 'setMat', 'setTower', 'rollOnMat'];
+  const MAT_CALLS = ['mountMat', 'setMat', 'setTower'];
 
   it('rolls without the mat until animation is turned on', () => {
     randomValues(19);
@@ -297,16 +320,17 @@ describe('the dice roller page', () => {
   });
 
   it('throws animated dice across the window with the mat off, loading nothing for the mat', async () => {
-    table.rollOnTable.mockResolvedValue([2]);
+    table.roll.mockResolvedValue([2]);
     render(<DiceRoller />);
     flip('Animate');
-    await waitFor(() => expect(table.prepareTable).toHaveBeenCalledWith(expect.objectContaining({ id: 'base' })));
+    await waitFor(() => expect(table.prepare).toHaveBeenCalledWith('window', expect.objectContaining({ id: 'base' })));
     expect([screen.getByRole('switch', { name: 'Mat' }).checked, screen.getByRole('switch', { name: 'Dice tower' }).disabled])
       .toEqual([false, true]);
     fireEvent.click(screen.getByRole('button', { name: 'Roll' }));
     await waitFor(() => expect(document.querySelector('.roll-total')?.textContent).toBe('2'));
-    expect(table.rollOnTable).toHaveBeenCalledWith(1, 6, expect.objectContaining({ id: 'base' }));
+    expect(table.roll).toHaveBeenCalledWith('window', 1, 6, expect.objectContaining({ id: 'base' }));
     expect(MAT_CALLS.filter((name) => table[name].mock.calls.length)).toEqual([]);
+    expect([...table.prepare.mock.calls, ...table.roll.mock.calls].map(([name]) => name)).toEqual(['window', 'window']);
     expect(screen.queryByRole('heading', { name: 'Roll Mat' })).toBeNull();
     expect(document.querySelector('.dice-page').className).toBe('dice-page');
   });
@@ -314,14 +338,14 @@ describe('the dice roller page', () => {
   it('mounts the 3D mat once switched on, sends it every setting and rolls on it', async () => {
     const unmount = vi.fn();
     table.mountMat.mockReturnValue(unmount);
-    table.rollOnMat.mockResolvedValue([6]);
+    table.roll.mockResolvedValue([6]);
     const view = render(<DiceRoller />);
     flip('Animate');
     flip('Mat');
     expect(localStorage.getItem('ttrpg-toolkit-mat')).toBe('on');
     expect(document.querySelector('.dice-page').className).toBe('dice-page with-mat');
     await waitFor(() => expect(table.mountMat).toHaveBeenCalledWith(document.querySelector('.mat-view')));
-    await waitFor(() => expect(table.prepareMat).toHaveBeenCalledWith(expect.objectContaining({ id: 'base' })));
+    await waitFor(() => expect(table.prepare).toHaveBeenCalledWith('mat', expect.objectContaining({ id: 'base' })));
     expect(table.setMat).toHaveBeenLastCalledWith({ surface: 'felt', color: '#2f6b45', image: '', rim: 'none' });
     expect(table.setTower).toHaveBeenLastCalledWith('none');
     expect(screen.getByRole('heading', { name: 'Mat' })).toBeTruthy();
@@ -346,8 +370,8 @@ describe('the dice roller page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Roll' }));
     await waitFor(() => expect(document.querySelector('.roll-total')?.textContent).toBe('6'));
-    expect(table.rollOnMat).toHaveBeenCalledWith(1, 6, expect.objectContaining({ id: 'base' }));
-    expect(table.rollOnTable).not.toHaveBeenCalled();
+    expect(table.roll).toHaveBeenCalledWith('mat', 1, 6, expect.objectContaining({ id: 'base' }));
+    expect(table.roll).toHaveBeenCalledTimes(1);
 
     flip('Mat');
     expect(screen.queryByRole('heading', { name: 'Roll Mat' })).toBeNull();
@@ -363,7 +387,7 @@ describe('the dice roller page', () => {
     expect(screen.queryByRole('heading', { name: 'Tower' })).toBeNull();
     flip('Dice tower');
     await settle();
-    expect(table.setTower).toHaveBeenLastCalledWith(props.towers[0].id);
+    expect(table.setTower).toHaveBeenLastCalledWith(TOWERS[0].id);
     const towers = within(document.querySelector('.tower-settings'));
     expect(towers.getByRole('img', { name: 'Lighthouse' }).getAttribute('src')).toBe('/towers/thumbs/lighthouse.webp');
     fireEvent.click(towers.getByRole('img', { name: 'Lighthouse' }));
@@ -386,17 +410,71 @@ describe('the dice roller page', () => {
     flip('Animate');
     view.unmount();
     await settle();
-    expect(table.mountMat).not.toHaveBeenCalled();
+    expect(MAT_CALLS.filter((name) => table[name].mock.calls.length)).toEqual([]);
+  });
+
+  const failureNote = () => screen.queryByText('Part of the mat could not be loaded.');
+
+  it.each([
+    ['the mat cannot be drawn', () => table.mountMat.mockImplementation(() => { throw new Error('no WebGL'); })],
+    ['its surface cannot be loaded', () => table.setMat.mockRejectedValue(new Error('offline'))],
+    ['its tower cannot be loaded', () => table.setTower.mockRejectedValue(new Error('offline'))],
+  ])('says so under the mat when %s', async (_, fail) => {
+    localStorage.setItem('ttrpg-toolkit-mat', 'on');
+    fail();
+    render(<DiceRoller />);
+    expect(failureNote()).toBeNull();
+    flip('Animate');
+    await waitFor(() => expect(failureNote()).toBeTruthy());
+    expect(document.querySelector('.mat-view').nextElementSibling).toBe(failureNote());
+  });
+
+  it('takes the note away once the part that failed has loaded', async () => {
+    localStorage.setItem('ttrpg-toolkit-mat', 'on');
+    table.setMat.mockRejectedValueOnce(new Error('offline'));
+    render(<DiceRoller />);
+    flip('Animate');
+    await waitFor(() => expect(failureNote()).toBeTruthy());
+    fireEvent.click(screen.getByLabelText('Velvet'));
+    await waitFor(() => expect(failureNote()).toBeNull());
+  });
+
+  it('goes by the tower picked last, whatever becomes of one picked before it', async () => {
+    localStorage.setItem('ttrpg-toolkit-mat', 'on');
+    localStorage.setItem('ttrpg-toolkit-tower', TOWERS[0].id);
+    const loading = [];
+    table.setTower.mockImplementation(() => new Promise((resolve, reject) => { loading.push({ resolve, reject }); }));
+    render(<DiceRoller />);
+    flip('Animate');
+    const pick = async (tower) => {
+      fireEvent.click(screen.getByRole('img', { name: tower.label }));
+      await waitFor(() => expect(table.setTower).toHaveBeenLastCalledWith(tower.id));
+    };
+    await waitFor(() => expect(table.setTower).toHaveBeenLastCalledWith(TOWERS[0].id));
+
+    await pick(TOWERS[1]);
+    await act(async () => loading[1].reject(new Error('offline')));
+    expect(failureNote()).toBeTruthy();
+    await act(async () => loading[0].resolve());
+    expect(failureNote()).toBeTruthy();
+
+    await pick(TOWERS[2]);
+    await pick(TOWERS[3]);
+    await act(async () => loading[3].resolve());
+    expect(failureNote()).toBeNull();
+    await act(async () => loading[2].reject(new Error('offline')));
+    expect(failureNote()).toBeNull();
   });
 });
 
 describe('the dice set picker', () => {
-  const chosen = { id: null };
+  const chosen = { id: null, set: null };
 
   function Picker({ initial }) {
     const [diceSet, setDiceSet] = useState(initial);
     chosen.id = diceSet;
-    return <SetPicker diceSet={diceSet} setDiceSet={setDiceSet} />;
+    chosen.set = setDiceSet;
+    return <SetPicker chosenSet={DICE_SETS.find((set) => set.id === diceSet)} setDiceSet={setDiceSet} />;
   }
 
   function open(initial = 'base') {
@@ -416,6 +494,23 @@ describe('the dice set picker', () => {
     expect(shownSets()).toEqual(premium.slice(0, 10).map((set) => set.label));
     fireEvent.click(screen.getByRole('img', { name: premium[2].label }));
     expect(chosen.id).toBe(premium[2].id);
+  });
+
+  it('shows the chosen set\'s category and page until the player picks a category', () => {
+    const inCategory = (name) => DICE_SETS.filter((set) => set.category === name);
+    const viewed = () => document.querySelector('.segmented input:checked').parentElement.textContent;
+    const marked = () => document.querySelector('.thumb-option input:checked')?.parentElement.title;
+    open(inCategory('Basic')[10].id);
+    expect([viewed(), marked()]).toEqual(['Basic', inCategory('Basic')[10].label]);
+    expect(screen.getByText('2 / 2')).toBeTruthy();
+
+    act(() => chosen.set(inCategory('Premium')[0].id));
+    expect([viewed(), marked()]).toEqual(['Premium', inCategory('Premium')[0].label]);
+    expect(screen.getByText('1 / 2')).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText('Weird'));
+    act(() => chosen.set('base'));
+    expect([viewed(), marked()]).toEqual(['Weird', undefined]);
   });
 
   it('collects favorites in their own tab and leaves it when the last one is unstarred', () => {
@@ -460,15 +555,17 @@ describe('the dice set picker', () => {
 
 describe('the tower picker', () => {
   it('shows every tower on one page, names the chosen one and passes on a pick', () => {
-    const last = props.towers.at(-1);
+    const last = TOWERS.at(-1);
     const setTower = vi.fn();
     render(<TowerPicker tower={last.id} setTower={setTower} />);
     expect([...document.querySelectorAll('.thumb-option')].map((option) => option.title)).toEqual(
-      props.towers.map((tower) => tower.label));
+      TOWERS.map((tower) => tower.label));
     expect(screen.getByText(last.label, { selector: '.picker-name' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
-    fireEvent.click(screen.getByRole('img', { name: props.towers[0].label }));
-    expect(setTower).toHaveBeenCalledWith(props.towers[0].id);
+    const first = screen.getByRole('img', { name: TOWERS[0].label });
+    expect(first.getAttribute('src')).toBe(`/towers/thumbs/${TOWERS[0].id}.webp`);
+    fireEvent.click(first);
+    expect(setTower).toHaveBeenCalledWith(TOWERS[0].id);
   });
 });
 
@@ -505,10 +602,24 @@ describe('Jenga', () => {
     expect(screen.getByRole('button', { name: 'Pull' }).disabled).toBe(true);
   });
 
-  it('starts a new tower when the saved one cannot be read', () => {
-    localStorage.setItem('ttrpg-toolkit-jenga', '{"pulls":');
+  it('comes back with the tower as it was left', () => {
+    randomValues(1, 0, 999_999, 0, 999_999);
+    const first = render(<Jenga />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pull' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pull' }));
+    const blocks = () => [...document.querySelectorAll('.block')].map((block) => block.className);
+    const left = blocks();
+    first.unmount();
+    render(<Jenga />);
+    expect(screen.getByText('Pulls: 2')).toBeTruthy();
+    expect(blocks()).toEqual(left);
+  });
+
+  it.each(['{"pulls":', '{"pulls": 3}', '[]'])('starts a new tower when what was saved is not a tower: %s', (saved) => {
+    localStorage.setItem('ttrpg-toolkit-jenga', saved);
     render(<Jenga />);
     expect(screen.getByText('Pulls: 0')).toBeTruthy();
+    expect(document.querySelectorAll('.level')).toHaveLength(18);
   });
 });
 
@@ -585,6 +696,39 @@ describe('the crop window', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('a file that is not a picture', () => {
+  const onChange = vi.fn();
+
+  beforeEach(() => {
+    onChange.mockReset();
+  });
+
+  it('is turned down beside the button instead of opening the crop window, until a picture is chosen', async () => {
+    images.readPicture.mockRejectedValueOnce(new Error('cannot decode'));
+    render(<ImageUpload label="Mat image" maxSize={512} aspect={1.6} onChange={onChange} />);
+    upload(screen.getByLabelText('Mat image'));
+    expect((await screen.findByRole('alert')).textContent).toBe('That file is not a picture.');
+    expect(screen.getByRole('alert').previousElementSibling.className).toBe('file-button');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    upload(screen.getByLabelText('Mat image'));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  it('is turned down where the whole picture is kept, and changes nothing', async () => {
+    images.fileToDataUrl.mockRejectedValueOnce(new Error('cannot decode'));
+    render(<ImageUpload label="Screenshot" maxSize={256} onChange={onChange} />);
+    upload(screen.getByLabelText('Screenshot'));
+    expect((await screen.findByRole('alert')).textContent).toBe('That file is not a picture.');
+    expect(onChange).not.toHaveBeenCalled();
+
+    upload(screen.getByLabelText('Screenshot'));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith('data:image/webp;base64,BACK'));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 });
 

@@ -13,6 +13,10 @@ export function randomFraction() {
   return randomInt(1_000_000) / 1_000_000;
 }
 
+export function randomBetween(min, max) {
+  return min + randomFraction() * (max - min);
+}
+
 export function shuffle(array) {
   for (let i = array.length - 1; i > 0; i--) {
     const j = randomInt(i + 1);

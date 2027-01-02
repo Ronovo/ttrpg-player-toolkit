@@ -7,13 +7,14 @@ import ImageCrop from "./ImageCrop.jsx";
 // picture. Either way it is shrunk to `maxSize` pixels on its longer side.
 export default function ImageUpload({ label, maxSize, onChange, aspect, fitHint }) {
   const [picture, setPicture] = useState(null);
+  const [unreadable, setUnreadable] = useState(false);
 
-  async function handleChange(event) {
+  function handleChange(event) {
     const [file] = event.target.files;
     event.target.value = "";
     if (!file) return;
-    if (aspect) setPicture(await readPicture(file));
-    else onChange(await fileToDataUrl(file, maxSize));
+    const reading = aspect ? readPicture(file).then(setPicture) : fileToDataUrl(file, maxSize).then(onChange);
+    reading.then(() => setUnreadable(false), () => setUnreadable(true));
   }
 
   function finish(crop) {
@@ -29,6 +30,7 @@ export default function ImageUpload({ label, maxSize, onChange, aspect, fitHint 
         {label}
         <input type="file" accept="image/*" className="visually-hidden" onChange={handleChange} />
       </label>
+      {unreadable && <span className="form-error" role="alert">That file is not a picture.</span>}
       {picture && (
         <ImageCrop
           picture={picture}

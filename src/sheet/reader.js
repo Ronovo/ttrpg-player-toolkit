@@ -9,15 +9,19 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 
 const FIT_WIDTH = "page-width";
 
-// Shows the PDF in `data` (its bytes) in `container`, which must be absolutely positioned and hold one empty
-// <div> for the pages. `values` are filled into its form fields before anything is drawn. `onChange` runs on the
-// first field change after the values were last read, so a caller saving on it saves once per round of typing.
+// Shows the PDF in `data` (its bytes) in `container`, which must be absolutely positioned. The pages go in an
+// element this adds to it and close() takes out again. `values` are filled into its form fields before anything
+// is drawn. `onChange` runs on the first field change after the values were last read, so a caller saving on it
+// saves once per round of typing.
 export async function openSheet(container, data, values, onChange) {
+  const pages = document.createElement("div");
+  pages.className = "pdfViewer";
+  container.append(pages);
   const eventBus = new EventBus();
   const linkService = new PDFLinkService({ eventBus });
   const viewer = new PDFViewer({
     container,
-    viewer: container.firstElementChild,
+    viewer: pages,
     eventBus,
     linkService,
     annotationMode: AnnotationMode.ENABLE_FORMS,
@@ -53,6 +57,7 @@ export async function openSheet(container, data, values, onChange) {
       storage.onSetModified = null;
       viewer.cleanup();
       task.destroy();
+      pages.remove();
     },
   };
 }

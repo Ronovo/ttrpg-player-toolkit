@@ -4,14 +4,12 @@ import os
 from pathlib import Path
 
 from flask import Flask, send_from_directory
-from ronovo_portfolio_auth import portfolio_sso, web_session
 
 from server import dice, login, sheet, storage
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 COVERAGE = ROOT / "coverage"
-YEAR = 365 * 24 * 60 * 60
 
 
 def create_app(config: dict | None = None) -> Flask:
@@ -19,11 +17,11 @@ def create_app(config: dict | None = None) -> Flask:
     app.config.update(
         DATA_DIR=os.environ.get("DATA_DIR", "data"),
         MAX_CONTENT_LENGTH=max(dice.MAX_REQUEST, sheet.MAX_REQUEST),
-        PORTFOLIO_LOGIN=portfolio_sso.enabled(),
+        PORTFOLIO_LOGIN=login.available(),
     )
     if config:
         app.config.update(config)
-    web_session.configure(app, "toolkit", app.config["DATA_DIR"])
+    storage.create_tables(app)
     storage.add_error_handlers(app)
     login.add_routes(app)
     dice.add_routes(app)
@@ -33,7 +31,7 @@ def create_app(config: dict | None = None) -> Flask:
 
 
 def add_site(app: Flask) -> None:
-    """The built site from dist/, as nginx served it before, and the coverage reports."""
+    """The built site from dist/, and the coverage reports."""
     @app.get("/")
     def home():
         response = send_from_directory(DIST, "index.html")
@@ -42,7 +40,7 @@ def add_site(app: Flask) -> None:
 
     @app.get("/assets/<path:filename>")
     def assets(filename):
-        return send_from_directory(DIST / "assets", filename, max_age=YEAR)
+        return send_from_directory(DIST / "assets", filename, max_age=storage.YEAR)
 
     @app.get("/<path:filename>")
     def public(filename):

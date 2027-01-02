@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useDiceSets, useFavorites } from "../hooks/useDiceRoll.js";
+import { useDiceSets, useFavorites } from "../hooks/useDiceSets.js";
 import { FAVORITES, categoriesOf, setsIn, thumbnailUrl } from "../lib/diceSets.js";
 import Icon from "./Icon.jsx";
 import PagedGrid, { pageOf } from "./PagedGrid.jsx";
@@ -7,27 +7,28 @@ import Segmented from "./Segmented.jsx";
 
 // Category tabs, a page of the viewed category's sets as pictures, and the chosen set's name with a star that
 // adds it to Favorites. The Favorites tab shows once something is starred; My Dice while the account has uploads.
-export default function SetPicker({ diceSet, setDiceSet }) {
+// Until the player picks a category or turns a page, the picker shows the chosen set's own category and page.
+export default function SetPicker({ chosenSet, setDiceSet }) {
   const sets = useDiceSets();
   const [favorites, toggleFavorite] = useFavorites();
-  const chosenSet = sets.find((s) => s.id === diceSet);
-  const [viewing, setViewing] = useState(chosenSet.category);
-  const [page, setPage] = useState(() => pageOf(setsIn(sets, chosenSet.category, favorites), diceSet));
+  const [viewing, setViewing] = useState(null);
+  const [turnedTo, setTurnedTo] = useState(null);
   const categories = favorites.length ? [FAVORITES, ...categoriesOf(sets)] : categoriesOf(sets);
   const category = categories.includes(viewing) ? viewing : chosenSet.category;
-  const starred = favorites.includes(diceSet);
+  const shown = setsIn(sets, category, favorites);
+  const starred = favorites.includes(chosenSet.id);
 
   function view(next) {
     setViewing(next);
-    setPage(0);
+    setTurnedTo(0);
     setDiceSet(setsIn(sets, next, favorites)[0].id);
   }
 
   function star() {
-    toggleFavorite(diceSet);
+    toggleFavorite(chosenSet.id);
     if (starred && favorites.length === 1) {
-      setViewing(chosenSet.category);
-      setPage(pageOf(setsIn(sets, chosenSet.category, favorites), diceSet));
+      setViewing(null);
+      setTurnedTo(null);
     }
   }
 
@@ -43,10 +44,10 @@ export default function SetPicker({ diceSet, setDiceSet }) {
       <PagedGrid
         name="dice-set"
         label="Set"
-        items={setsIn(sets, category, favorites).map((s) => ({ id: s.id, label: s.label, image: thumbnailUrl(s) }))}
-        page={page}
-        setPage={setPage}
-        value={diceSet}
+        items={shown.map((s) => ({ id: s.id, label: s.label, image: thumbnailUrl(s) }))}
+        page={turnedTo ?? pageOf(shown, chosenSet.id)}
+        setPage={setTurnedTo}
+        value={chosenSet.id}
         onChange={setDiceSet}
       >
         <p className="picker-name">

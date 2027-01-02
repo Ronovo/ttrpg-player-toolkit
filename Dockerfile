@@ -17,7 +17,7 @@ FROM python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a7
 WORKDIR /src
 COPY pyproject.toml README.md .coveragerc ./
 COPY server server
-RUN pip install --no-cache-dir ".[test]"
+RUN pip install --no-cache-dir ".[portfolio,test]"
 COPY src/dice3d/dice.json src/dice3d/dice.json
 COPY tests/__init__.py tests/
 COPY tests/python tests/python
@@ -34,7 +34,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY server server
-RUN pip install --no-cache-dir . gunicorn==23.0.0 \
+RUN pip install --no-cache-dir ".[portfolio]" gunicorn==23.0.0 \
     && useradd --create-home --uid 1000 toolkit \
     && mkdir -p /app/data \
     && chown -R toolkit /app

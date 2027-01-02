@@ -34,6 +34,19 @@ export function newTower(tension) {
   };
 }
 
+// Whether a value read back from storage is a tower that can be shown and pulled from.
+export function isTower(value) {
+  return Boolean(value)
+    && TENSIONS.some((tension) => tension.id === value.tension)
+    && Array.isArray(value.levels)
+    && value.levels.length > 0
+    && value.levels.every((level) => Array.isArray(level) && level.length === 3 && level.every((block) => typeof block === "boolean"))
+    && Number.isInteger(value.pulls)
+    && value.pulls >= 0
+    && typeof value.fallen === "boolean"
+    && Math.abs(value.leanSide) === 1;
+}
+
 function wearPerPull(tower) {
   return TENSIONS.find((tension) => tension.id === tower.tension).wear;
 }

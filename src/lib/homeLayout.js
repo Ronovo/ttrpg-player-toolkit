@@ -1,4 +1,4 @@
-import { parseStored } from "../hooks/useStoredState.js";
+import { clamp } from "./geometry.js";
 import { TOOLS } from "./tools.js";
 
 // A layout is a list of windows, { tool, x, y, width, height, z }. x and width are shares of the canvas width, so a
@@ -16,18 +16,13 @@ export const TOOL_SIZES = {
 const TOOL_IDS = TOOLS.map((tool) => tool.id);
 const MIN_SHARE = 0.05;
 
-function clamp(value, low, high) {
-  return Math.min(Math.max(value, low), high);
-}
-
 function isWindow(item) {
   return item && TOOL_IDS.includes(item.tool) && ["x", "y", "width", "height", "z"].every((key) => Number.isFinite(item[key]));
 }
 
-// A saved layout, or null when there is none to read. Unknown tools and second copies are dropped, and every window
-// is kept inside the canvas.
-export function readLayout(text) {
-  const saved = parseStored(text, null);
+// The layout in a value read back from storage, or null when it holds none. Unknown tools and second copies are
+// dropped, and every window is kept inside the canvas.
+export function readLayout(saved) {
   if (!Array.isArray(saved)) return null;
   const seen = new Set();
   return saved.filter((item) => isWindow(item) && !seen.has(item.tool) && seen.add(item.tool)).map((item) => {

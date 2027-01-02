@@ -4,11 +4,12 @@ import secrets
 import time
 from pathlib import PurePath
 
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, abort, jsonify, request
 
-from server.login import account, check_same_site
-from server.storage import Refused, folder, query
+from server.login import require_account
+from server.storage import Refused, query, send_stored, stored_file
 
+KIND = "sheets"
 MAX_SHEET = 20 * 1024 * 1024
 MAX_VALUES = 512 * 1024
 MAX_REQUEST = MAX_SHEET + 64 * 1024
@@ -19,17 +20,16 @@ HEADER = b"%PDF-"
 HEADER_WINDOW = 1024
 
 
-def logged_in() -> str:
-    owner = account()
-    if owner is None:
-        abort(401)
-    return owner
+def current():
+    """The logged-in account's sheet, or None when it has none."""
+    return query("SELECT * FROM sheets WHERE account = ?", (require_account(),), one=True)
 
 
-def stored():
-    """The logged-in account's sheet; 404 when it has none."""
-    row = query("SELECT * FROM sheets WHERE account = ?", (logged_in(),), one=True)
-    if row is None:
+def stored(sheet_id: str | None = None):
+    """The logged-in account's sheet; 404 when it has none, or when `sheet_id` is given and is not that sheet's id,
+    as for a sheet that has since been replaced."""
+    row = current()
+    if row is None or sheet_id not in (None, row["id"]):
         abort(404)
     return row
 
@@ -47,12 +47,11 @@ def file_name(uploaded: str) -> str:
 
 
 def remove_file(row) -> None:
-    (folder("sheets") / f"{row['id']}.pdf").unlink(missing_ok=True)
+    stored_file(KIND, row["id"], "pdf").unlink(missing_ok=True)
 
 
 def upload():
-    owner = logged_in()
-    check_same_site()
+    owner = require_account()
     uploaded = request.files.get("file")
     if uploaded is None:
         raise Refused("Choose a PDF to upload.")
@@ -61,19 +60,19 @@ def upload():
         raise Refused(f"The PDF is too big. {MAX_SHEET // (1024 * 1024)} MB is the most.")
     if HEADER not in data[:HEADER_WINDOW]:
         raise Refused("That file is not a PDF.")
-    old = query("SELECT * FROM sheets WHERE account = ?", (owner,), one=True)
+    old = current()
+    sheet_id = secrets.token_hex(8)
+    stored_file(KIND, sheet_id, "pdf").write_bytes(data)
+    query("INSERT OR REPLACE INTO sheets (account, id, name, size, field_values, updated) VALUES (?, ?, ?, ?, ?, ?)",
+          (owner, sheet_id, file_name(uploaded.filename or ""), len(data), "{}", time.time()))
+    # The old PDF goes last, so an upload that fails leaves the old sheet whole.
     if old is not None:
         remove_file(old)
-    sheet_id = secrets.token_hex(8)
-    (folder("sheets") / f"{sheet_id}.pdf").write_bytes(data)
-    query("INSERT OR REPLACE INTO sheets VALUES (?, ?, ?, ?, ?, ?)",
-          (owner, sheet_id, file_name(uploaded.filename or ""), len(data), "{}", time.time()))
     return jsonify(sheet=sheet_json(stored()))
 
 
-def save_values():
-    check_same_site()
-    row = stored()
+def save_values(sheet_id):
+    row = stored(sheet_id)
     text = request.get_data(as_text=True)
     if len(text.encode()) > MAX_VALUES:
         raise Refused("The sheet's values are too big to save.")
@@ -83,32 +82,30 @@ def save_values():
         values = None
     if not isinstance(values, dict):
         raise Refused("The sheet's values could not be read.")
-    query("UPDATE sheets SET field_values = ?, updated = ? WHERE account = ?",
-          (json.dumps(values), time.time(), row["account"]))
+    query("UPDATE sheets SET field_values = ?, updated = ? WHERE account = ? AND id = ?",
+          (json.dumps(values), time.time(), row["account"], row["id"]))
     return "", 204
 
 
 def add_routes(app: Flask) -> None:
     @app.get("/api/sheet")
     def sheet():
-        row = query("SELECT * FROM sheets WHERE account = ?", (logged_in(),), one=True)
+        row = current()
         response = jsonify(sheet=sheet_json(row) if row else None)
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    @app.get("/api/sheet/file")
-    def sheet_file():
-        row = stored()
-        response = send_from_directory(folder("sheets"), f"{row['id']}.pdf", mimetype="application/pdf")
+    @app.get("/api/sheet/<sheet_id>/file")
+    def sheet_file(sheet_id):
+        response = send_stored(KIND, stored(sheet_id)["id"], "pdf", mimetype="application/pdf")
         response.headers["Cache-Control"] = "no-store"
         return response
 
     app.put("/api/sheet", endpoint="upload_sheet")(upload)
-    app.put("/api/sheet/values", endpoint="save_sheet_values")(save_values)
+    app.put("/api/sheet/<sheet_id>/values", endpoint="save_sheet_values")(save_values)
 
     @app.delete("/api/sheet")
     def delete_sheet():
-        check_same_site()
         row = stored()
         remove_file(row)
         query("DELETE FROM sheets WHERE account = ?", (row["account"],))

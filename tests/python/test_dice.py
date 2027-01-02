@@ -10,10 +10,11 @@ from tests.python.helpers import SAME_SITE, WEBP, good_model, log_in, make_app, 
 class LoggedOutTests(unittest.TestCase):
     def test_sets_need_a_login(self):
         client = make_app(self, portfolio=True).test_client()
-        self.assertEqual(client.get("/api/dice").get_json(), {"sets": []})
+        self.assertEqual(client.get("/api/dice").status_code, 401)
         self.assertEqual(upload(client).status_code, 401)
-        self.assertEqual(client.get("/api/dice/abc.glb").status_code, 404)
-        self.assertEqual(client.delete("/api/dice/abc", headers=SAME_SITE).status_code, 404)
+        self.assertEqual(client.get("/api/dice/abc.glb").status_code, 401)
+        self.assertEqual(client.get("/api/dice/abc/thumb").status_code, 401)
+        self.assertEqual(client.delete("/api/dice/abc", headers=SAME_SITE).status_code, 401)
 
     def test_uploads_are_off_with_portfolio_login(self):
         client = make_app(self).test_client()

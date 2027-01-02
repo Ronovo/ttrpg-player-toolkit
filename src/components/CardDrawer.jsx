@@ -7,7 +7,7 @@ import ImageUpload from "./ImageUpload.jsx";
 
 const CARD_BACK_SIZE = 512;
 
-// `stack` lives in App, so Home and the Card Drawer tab share one deck.
+// `stack` lives in App, so Home and the Card Drawer tab share one stack.
 export default function CardDrawer({ stack, setStack }) {
   const [type, setType] = useState("playing");
   const [deckCount, setDeckCount] = useState("1");

@@ -3,7 +3,7 @@ import Icon from "./Icon.jsx";
 // A radio group of pictures, such as dice sets or towers. An option without an image shows a plain die and
 // its label.
 // `fill` pads the grid with empty cells up to that many, so every page of a paged grid is the same height.
-export default function ThumbGrid({ name, label, options, value, onChange, fill = 0 }) {
+export default function ThumbGrid({ name, label, options, value, onChange, fill }) {
   return (
     <div className="thumb-grid" role="radiogroup" aria-label={label}>
       {options.map((option) => (

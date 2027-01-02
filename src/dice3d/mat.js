@@ -1,20 +1,16 @@
 import * as THREE from "three";
-import props from "./props.json";
+import { MAT, NO_RIM, SURFACES, rimModelUrl, surfaceTextureUrl } from "../lib/props.js";
+import { cached } from "./cache.js";
 
 const textureLoader = new THREE.TextureLoader();
 const surfaces = new Map();
-const rims = new Map();
 let upload = null;
 
 function surfaceTexture(id, kind) {
-  const name = `${id}-${kind}`;
-  if (!surfaces.has(name)) {
-    surfaces.set(name, textureLoader.loadAsync(`${import.meta.env.BASE_URL}mats/${name}.webp`).then((texture) => {
-      texture.colorSpace = kind === "color" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      return texture;
-    }));
-  }
-  return surfaces.get(name);
+  return cached(surfaces, `${id}-${kind}`, () => textureLoader.loadAsync(surfaceTextureUrl(id, kind)).then((texture) => {
+    texture.colorSpace = kind === "color" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    return texture;
+  }));
 }
 
 // An uploaded picture. It was cropped to the mat's shape when it was uploaded.
@@ -30,21 +26,8 @@ function uploadTexture(url) {
   return upload.texture;
 }
 
-function rimModel(id, loadModel) {
-  if (!rims.has(id)) {
-    rims.set(id, loadModel(`${import.meta.env.BASE_URL}mats/rim-${id}.glb`).then((gltf) => {
-      gltf.scene.traverse((node) => {
-        node.castShadow = node.isMesh;
-        node.receiveShadow = node.isMesh;
-      });
-      return gltf.scene;
-    }));
-  }
-  return rims.get(id);
-}
-
 export function createMat(scene) {
-  const { width, depth } = props.mat;
+  const { width, depth } = MAT;
   const material = new THREE.MeshPhysicalMaterial();
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), material);
   floor.rotation.x = -Math.PI / 2;
@@ -53,15 +36,15 @@ export function createMat(scene) {
   return { scene, material, rim: null, version: 0 };
 }
 
-// Gives the mat a surface preset tinted `color`, or an uploaded `image`, and a `rim` ("none" for no rim).
+// Gives the mat a surface preset tinted `color`, or an uploaded `image`, and a `rim` (NO_RIM for no rim).
 // Resolves to false when a later call has replaced this one while its textures loaded.
 export async function dressMat(mat, { surface, color, image, rim }, loadModel, anisotropy) {
   const version = ++mat.version;
-  const preset = props.surfaces.find((s) => s.id === surface) ?? props.surfaces[0];
+  const preset = SURFACES.find((s) => s.id === surface) ?? SURFACES[0];
   const [map, normalMap, frame] = await Promise.all([
     image ? uploadTexture(image) : surfaceTexture(preset.id, "color"),
     image ? null : surfaceTexture(preset.id, "normal"),
-    rim === "none" ? null : rimModel(rim, loadModel),
+    rim === NO_RIM ? null : loadModel(rimModelUrl(rim), true),
   ]);
   if (version !== mat.version) return false;
   [map, normalMap].forEach((texture) => texture && (texture.anisotropy = anisotropy));

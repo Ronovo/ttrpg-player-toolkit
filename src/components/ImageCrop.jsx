@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import usePointerDrag from "../hooks/usePointerDrag.js";
+import { KEY_MOVES, clamp } from "../lib/geometry.js";
 import { fitSize, largestCrop } from "../lib/images.js";
 
 const MAX_ZOOM = 4;
@@ -9,11 +10,6 @@ const ZOOM_STEP = 0.05;
 const NUDGE = 0.05;
 // Shapes this close count as the same, so rounding never makes a picture look cut off.
 const SAME_SHAPE = 0.01;
-const KEY_MOVES = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-
-function clamp(value, low, high) {
-  return Math.min(Math.max(value, low), high);
-}
 
 // Shows `picture` with a frame of `aspect` over it. The frame starts as large as it can be, and `zoom` shrinks it;
 // it is dragged or moved with the arrow keys and always stays inside the picture. With `fitHint` set, a picture

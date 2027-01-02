@@ -14,10 +14,11 @@ from server import create_app
 from server.glb import CHUNK, DICE, HEADER, JSON_CHUNK, MAGIC, canonical_bounds
 from server.login import SAME_SITE_HEADER, SAME_SITE_VALUE
 
-NO_PORTFOLIO = {"PORTFOLIO_SSO_URL": "", "PORTFOLIO_SSO_PUBLIC_KEY": ""}
 SAME_SITE = {SAME_SITE_HEADER: SAME_SITE_VALUE}
 
 KEY, PUBLIC_KEY = portfolio_sso.new_key_pair()
+NO_PORTFOLIO = {"PORTFOLIO_SSO_URL": "", "PORTFOLIO_SSO_PUBLIC_KEY": ""}
+PORTFOLIO = {"PORTFOLIO_SSO_URL": "http://portfolio.test", "PORTFOLIO_SSO_PUBLIC_KEY": PUBLIC_KEY}
 
 with open("src/dice3d/dice.json", encoding="utf-8") as shapes_file:
     BOUNDS = canonical_bounds(json.load(shapes_file)["dice"])
@@ -31,8 +32,7 @@ def make_app(test: unittest.TestCase, portfolio: bool = False, **config) -> Flas
     running the tests has set."""
     data_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
     test.addCleanup(data_dir.cleanup)
-    env = mock.patch.dict(os.environ, {"PORTFOLIO_SSO_URL": "http://portfolio.test",
-                                       "PORTFOLIO_SSO_PUBLIC_KEY": PUBLIC_KEY} if portfolio else NO_PORTFOLIO)
+    env = mock.patch.dict(os.environ, PORTFOLIO if portfolio else NO_PORTFOLIO)
     env.start()
     test.addCleanup(env.stop)
     return create_app({"TESTING": True, "SECRET_KEY": "test", "DATA_DIR": data_dir.name, **config})
